@@ -16,13 +16,18 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .api import ESPTimeCastClient, ESPTimeCastError, Status
+from .api import ESPTimeCastClient, ESPTimeCastError, Status, normalise_host
 from .const import CONF_HOST, DOMAIN
 from .options_flow import ESPTimeCastOptionsFlow
 
 _LOGGER = logging.getLogger(__name__)
 
 STEP_USER_SCHEMA = vol.Schema({vol.Required(CONF_HOST): str})
+
+
+def _host_key(host: str) -> str:
+    """Comparable form of a host name or address."""
+    return normalise_host(host).lower().rstrip(".")
 
 
 class ESPTimeCastConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -53,6 +58,22 @@ class ESPTimeCastConfigFlow(ConfigFlow, domain=DOMAIN):
     def _make_title(status: Status, host: str) -> str:
         return status.mdns_url or status.id or host
 
+    def _has_legacy_entry(self, status: Status, *hosts: str) -> bool:
+        """Whether this device already has an entry keyed by its host.
+
+        Those were made while 2.x firmware was unreadable, so their unique ID
+        cannot match. Other entries are left out: an address they stored may
+        since have passed to a different clock.
+        """
+        known = (*hosts, status.mdns_url, status.ip_address)
+        keys = {_host_key(host) for host in known if host}
+        return any(
+            (stored := entry.data.get(CONF_HOST))
+            and entry.unique_id == stored.lower()
+            and _host_key(stored) in keys
+            for entry in self._async_current_entries()
+        )
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -67,6 +88,8 @@ class ESPTimeCastConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 await self.async_set_unique_id(self._unique_id(status, host))
                 self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+                if self._has_legacy_entry(status, host):
+                    return self.async_abort(reason="already_configured")
                 return self.async_create_entry(
                     title=self._make_title(status, host), data={CONF_HOST: host}
                 )
@@ -92,6 +115,8 @@ class ESPTimeCastConfigFlow(ConfigFlow, domain=DOMAIN):
 
         await self.async_set_unique_id(self._unique_id(status, host))
         self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        if self._has_legacy_entry(status, host, hostname):
+            return self.async_abort(reason="already_configured")
 
         self._host = host
         self._title = self._make_title(status, host)

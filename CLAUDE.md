@@ -22,23 +22,36 @@ Two layers, deliberately separated so the lower one is testable anywhere:
    `DataUpdateCoordinator` polls `/status`; entities/config-flow are thin wrappers
    over the client. Tested with `pytest-homeassistant-custom-component`.
 
-## The device API (firmware 1.6.0, no auth, port 80)
+## The device API (firmware 1.6.0 to 2.2.6, no auth, port 80)
 
 - `GET /status` — the polling source of truth. ~1.5 KB JSON: mode, brightness,
   weather, nightscout, countdown, dimming, RSSI, uptime, firmware, saved config.
-  A real captured sample lives at `tests/fixtures/status.json`.
+  Real captured samples: `tests/fixtures/status.json` (1.6.0, flat) and
+  `status_2_2_6.json` (2.2.6, grouped; private values redacted).
 - `GET /get_version` — `{version, board}`; used as the availability probe.
 - `POST /action` — generic command bus (next_mode, brightness, timers, restart,
   language, units...). Returns **409** when a protected message is on screen.
 - `POST /set_*` — typed single-setting endpoints (brightness, flip, humidity...).
 - `POST /set_custom_message` — scrolling message (speed/scrolls/seconds/bignumbers/interrupt).
+- `POST /save_alarm` — partial alarm update (2.1.0+, `alarm{0..3}_<field>`).
 - `POST /save` — persist config (device reboots).
 - mDNS: `_http._tcp.local.`, default hostname `esptimecast.local`.
 
 ### Gotchas
 
-- `weather.weatherDescription` is prefixed with a `\f` (form-feed) icon glyph —
-  the client strips it.
+- From 1.9.8, `/status` groups fields under `identity`, `display`, `runtime` and
+  `donations`; before that they are top-level. The client accepts both.
+- 2.x reports missing values as `0` or the string `"null"` (glucose, trend, RSS
+  title, follower counts) and sunrise/sunset as 00:00. The client maps them to `None`.
+- `nightscout.active` means "on screen now"; the configured source is `sns.type`.
+- `/action` returns 200 for unknown actions and reads only its first parameter,
+  so check the firmware version or `/status` sections before using a new action.
+- `alarm_set` always enables the alarm, and empty days means every day. Prefer
+  `/save_alarm`; on ESP32 it ignores sounds above 3.
+- `stopwatch_start` and `stopwatch_restart` pause a running stopwatch.
+- `buzzer.pin` 255 means no buzzer is wired.
+- `weather.weatherDescription` is prefixed with a `\f` (form-feed) icon glyph on
+  1.x — the client strips it. 2.x sends it in lower case; the client upper-cases it.
 - `weather.*` numeric fields can be `null` when weather is unavailable.
 - `config.openWeatherCity` may be a coordinate string (e.g. `"-27.4808"`).
 - `brightness` ranges `-1..15` (`-1` = auto).
@@ -63,4 +76,5 @@ pip install -e ".[test-ha]"     # HA integration tests (CI / WSL / Linux / macOS
 - **TDD.** Write/extend the test first, watch it fail, then implement.
 - Keep `api.py` free of any `homeassistant` import.
 - Add a new device capability to the client first, then expose it as an entity.
-- Update `tests/fixtures/status.json` only with a real device response.
+- Update the `tests/fixtures/status*.json` files only with real device responses,
+  and redact Wi-Fi names, addresses, location and keys first.

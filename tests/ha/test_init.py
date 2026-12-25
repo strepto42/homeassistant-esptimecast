@@ -71,9 +71,7 @@ async def test_device_registered(
     await hass.async_block_till_done()
 
     registry = dr.async_get(hass)
-    device = registry.async_get_device(
-        identifiers={("esptimecast", "esptimecast.local")}
-    )
-    assert device is not None
+    [device] = dr.async_entries_for_config_entry(registry, mock_config_entry.entry_id)
+    assert device.identifiers == {("esptimecast", "esptimecast.local")}
     assert device.sw_version == "1.6.0"
     assert device.manufacturer == "mfactory-osaka"

@@ -123,13 +123,35 @@ SENSORS: tuple[ESPTimeCastSensorDescription, ...] = (
     ),
 )
 
-# Created only when Nightscout is active.
+# Created only when Nightscout is the configured source.
 GLUCOSE_SENSOR = ESPTimeCastSensorDescription(
     key="glucose",
     translation_key="glucose",
     native_unit_of_measurement="mg/dL",
     value_fn=lambda d: d.status.nightscout.glucose,
 )
+
+# Keyed by the configured source type; only that one is created.
+SOCIAL_SENSORS: dict[str, ESPTimeCastSensorDescription] = {
+    "youtube": ESPTimeCastSensorDescription(
+        key="youtube_subscribers",
+        translation_key="youtube_subscribers",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.status.social.youtube_subscribers,
+    ),
+    "instagram": ESPTimeCastSensorDescription(
+        key="instagram_followers",
+        translation_key="instagram_followers",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.status.social.instagram_followers,
+    ),
+    "rss": ESPTimeCastSensorDescription(
+        key="rss_title",
+        translation_key="rss_title",
+        # HA rejects states longer than 255 characters.
+        value_fn=lambda d: (d.status.social.rss_title or "")[:255] or None,
+    ),
+}
 
 
 async def async_setup_entry(
@@ -140,8 +162,10 @@ async def async_setup_entry(
     """Set up ESPTimeCast sensors."""
     coordinator = entry.runtime_data
     descriptions = list(SENSORS)
-    if coordinator.data.status.nightscout.active:
+    if coordinator.data.status.has_nightscout:
         descriptions.append(GLUCOSE_SENSOR)
+    if social := SOCIAL_SENSORS.get(coordinator.data.status.social.type or ""):
+        descriptions.append(social)
     async_add_entities(
         ESPTimeCastSensor(coordinator, description) for description in descriptions
     )

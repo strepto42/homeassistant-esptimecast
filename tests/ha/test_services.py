@@ -15,8 +15,7 @@ async def _setup_and_get_device_id(hass: HomeAssistant, entry) -> str:
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     registry = dr.async_get(hass)
-    device = registry.async_get_device(identifiers={(DOMAIN, "esptimecast.local")})
-    assert device is not None
+    [device] = dr.async_entries_for_config_entry(registry, entry.entry_id)
     return device.id
 
 
@@ -47,6 +46,7 @@ async def test_send_message_service(
         seconds=15,
         big_numbers=None,
         interrupt=True,
+        sound=None,
     )
 
 

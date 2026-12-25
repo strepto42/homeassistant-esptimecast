@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from time import monotonic
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
@@ -24,6 +25,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .api import DeviceData, ESPTimeCastClient, FullConfig
 from .coordinator import ESPTimeCastConfigEntry, ESPTimeCastCoordinator
 from .entity import ESPTimeCastEntity
+
+# Longest an unconfirmed toggle is shown. Something else (e.g. set_alarm) may
+# have changed the setting again before any poll saw our value.
+_OPTIMISTIC_SECONDS = 120
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,9 +88,18 @@ SWITCHES: tuple[ESPTimeCastSwitchDescription, ...] = (
         key="hide_donation",
         translation_key="hide_donation",
         entity_category=EntityCategory.CONFIG,
-        value_fn=lambda d: bool(d.status.raw.get("hideDonationMsg", False)),
+        value_fn=lambda d: d.status.hide_donation,
         set_fn=lambda c, on: c.set_hide_donation(on),
     ),
+)
+
+# Created only when a buzzer is wired.
+BUZZER_SWITCH = ESPTimeCastSwitchDescription(
+    key="buzzer",
+    translation_key="buzzer",
+    entity_category=EntityCategory.CONFIG,
+    value_fn=lambda d: d.status.buzzer is not None and d.status.buzzer.enabled,
+    set_fn=lambda c, on: c.set_buzzer_enabled(on),
 )
 
 # Toggles /status does not report; state held locally.
@@ -128,6 +142,13 @@ async def async_setup_entry(
         ESPTimeCastStoredSwitch(coordinator, description)
         for description in STORED_SWITCHES
     )
+    status = coordinator.data.status
+    if status.buzzer is not None and status.buzzer.configured:
+        entities.append(ESPTimeCastSwitch(coordinator, BUZZER_SWITCH))
+    entities.extend(
+        ESPTimeCastAlarmSwitch(coordinator, number)
+        for number in range(1, len(status.alarms) + 1)
+    )
     async_add_entities(entities)
 
 
@@ -135,13 +156,14 @@ class _OptimisticSwitch(ESPTimeCastEntity, SwitchEntity):
     """Base switch that holds an optimistic value until the device confirms it.
 
     This avoids the "jump" where a poll that lands before the device has applied
-    a change briefly reverts the switch. The optimistic value is only released
-    once the polled state matches it; later external changes are then reflected.
+    a change briefly reverts the switch. The optimistic value is released once
+    the polled state matches it, or after a time limit.
     """
 
     def __init__(self, coordinator: ESPTimeCastCoordinator, key: str) -> None:
         super().__init__(coordinator, key)
         self._optimistic: bool | None = None
+        self._written_at = 0.0
 
     def _device_state(self) -> bool:
         raise NotImplementedError
@@ -151,7 +173,10 @@ class _OptimisticSwitch(ESPTimeCastEntity, SwitchEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        if self._optimistic is not None and self._device_state() == self._optimistic:
+        if self._optimistic is not None and (
+            self._device_state() == self._optimistic
+            or monotonic() - self._written_at >= _OPTIMISTIC_SECONDS
+        ):
             self._optimistic = None
         super()._handle_coordinator_update()
 
@@ -168,6 +193,7 @@ class _OptimisticSwitch(ESPTimeCastEntity, SwitchEntity):
         # source for the toggles /status does not report).
         await self.coordinator.client.persist()
         self._optimistic = on
+        self._written_at = monotonic()
         self.async_write_ha_state()
         await self.coordinator.async_request_refresh()
 
@@ -221,3 +247,27 @@ class ESPTimeCastStoredSwitch(_OptimisticSwitch):
 
     async def _device_set(self, on: bool) -> None:
         await self.entity_description.set_fn(self.coordinator.client, on)
+
+
+class ESPTimeCastAlarmSwitch(_OptimisticSwitch):
+    """Enables or disables one of the device's alarms (numbered from 1)."""
+
+    _attr_translation_key = "alarm_enabled"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: ESPTimeCastCoordinator, number: int) -> None:
+        super().__init__(coordinator, f"alarm_{number}_enabled")
+        self._number = number
+        self._attr_translation_placeholders = {"number": str(number)}
+
+    @property
+    def available(self) -> bool:
+        alarms = self.coordinator.data.status.alarms
+        return super().available and self._number <= len(alarms)
+
+    def _device_state(self) -> bool:
+        alarms = self.coordinator.data.status.alarms
+        return self._number <= len(alarms) and alarms[self._number - 1].enabled
+
+    async def _device_set(self, on: bool) -> None:
+        await self.coordinator.client.set_alarm_enabled(self._number, on)

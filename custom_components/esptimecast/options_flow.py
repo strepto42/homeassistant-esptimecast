@@ -78,16 +78,21 @@ def _countdown_defaults(config: FullConfig) -> tuple[str, str]:
 def build_schema(config: FullConfig) -> vol.Schema:
     """Build the options form schema with defaults from the current config."""
     cd_date, cd_time = _countdown_defaults(config)
+    language = config.language or "en"
+    languages = dict(LANGUAGES)
+    # Keep the form submittable if the device has a language we don't know.
+    languages.setdefault(language, language)
     return vol.Schema(
         {
             vol.Required(
                 CONF_TIME_ZONE, default=config.time_zone or "UTC"
             ): selector.TextSelector(),
-            vol.Required(
-                CONF_LANGUAGE, default=config.language or "en"
-            ): selector.SelectSelector(
+            vol.Required(CONF_LANGUAGE, default=language): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=list(LANGUAGES),
+                    options=[
+                        selector.SelectOptionDict(value=code, label=name)
+                        for code, name in languages.items()
+                    ],
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),

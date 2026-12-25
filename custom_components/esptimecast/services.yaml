@@ -37,6 +37,12 @@ send_message:
     interrupt:
       selector:
         boolean:
+    sound:
+      selector:
+        number:
+          min: 1
+          max: 28
+          mode: box
 
 clear_message:
   fields:
@@ -45,3 +51,196 @@ clear_message:
       selector:
         device:
           integration: esptimecast
+
+start_timer:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    duration:
+      required: true
+      example: "00:25:00"
+      selector:
+        duration:
+
+adjust_timer:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    minutes:
+      required: true
+      example: 5
+      selector:
+        number:
+          min: -1440
+          max: 1440
+          mode: box
+
+control_timer:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    command:
+      required: true
+      example: "pause"
+      selector:
+        select:
+          options:
+            - pause
+            - resume
+            - stop
+            - restart
+
+control_stopwatch:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    command:
+      required: true
+      example: "start"
+      selector:
+        select:
+          options:
+            - start
+            - pause
+            - resume
+            - restart
+            - reset
+            - clear
+
+start_pomodoro:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    work_minutes:
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+    break_minutes:
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+    long_break_minutes:
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+
+control_pomodoro:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    command:
+      required: true
+      example: "pause"
+      selector:
+        select:
+          options:
+            - pause
+            - resume
+            - stop
+            - restart
+
+set_alarm:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    alarm:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 4
+          mode: box
+    time:
+      selector:
+        time:
+    days:
+      selector:
+        select:
+          multiple: true
+          options:
+            - mon
+            - tue
+            - wed
+            - thu
+            - fri
+            - sat
+            - sun
+    enabled:
+      selector:
+        boolean:
+    sound:
+      selector:
+        number:
+          min: 1
+          max: 28
+          mode: box
+    brightness:
+      selector:
+        number:
+          min: 0
+          max: 15
+          mode: box
+    snooze_minutes:
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+
+play_sound:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: esptimecast
+    sound:
+      selector:
+        number:
+          min: 1
+          max: 28
+          mode: box
+    rtttl:
+      selector:
+        text:
+    volume:
+      selector:
+        number:
+          min: 1
+          max: 10
+          mode: box
+    repeat:
+      default: false
+      selector:
+        boolean:

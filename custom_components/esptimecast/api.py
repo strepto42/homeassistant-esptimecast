@@ -4,18 +4,22 @@ This module deliberately has **no Home Assistant imports and no relative
 imports** so it can be unit-tested standalone on any OS (it is loaded by file
 path in the test suite). The Home Assistant layer wraps this client.
 
-Device API reference (firmware 1.6.0, port 80, no auth):
-  GET  /status              -> full JSON state (polling source of truth)
+Device API reference (firmware 1.6.0 to 2.2.6, port 80, no auth):
+  GET  /status              -> full JSON state (polling source of truth).
+                               Flat up to 1.9.7; from 1.9.8 grouped under
+                               identity/display/runtime/donations.
   GET  /get_version         -> {"version", "board"}
   POST /action              -> generic command bus (409 when busy)
   POST /set_custom_message  -> scrolling message
   POST /set_<setting>       -> typed single-setting endpoints
+  POST /save_alarm          -> partial alarm update (2.1.0+, zero-based index)
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import time
 from typing import Any
@@ -33,6 +37,16 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f\ufffd]")
 
 # Masked secret marker used by the firmware in /status.config.
 _MASKED = "***HIDDEN***"
+
+# /status groups that firmware 1.9.8 introduced around previously flat fields.
+_STATUS_GROUPS = ("identity", "display", "runtime", "donations")
+
+# Sound ids /save_alarm accepts; the ESP32 build silently ignores higher ones.
+_SAVE_ALARM_MAX_SOUND = 3
+
+# /action answers 200 to unknown commands, so typos must be caught here.
+_TIMER_COMMANDS = ("pause", "resume", "stop", "restart")
+_STOPWATCH_COMMANDS = ("start", "pause", "resume", "restart", "reset", "clear")
 
 
 # --- Exceptions -------------------------------------------------------------
@@ -96,6 +110,20 @@ def _hm_to_time(hour: Any, minute: Any) -> time | None:
     return time(h, m)
 
 
+def _positive_int(value: Any) -> int | None:
+    # The firmware reports absent counts and glucose as 0 rather than null.
+    number = _to_int(value)
+    return number if number is not None and number > 0 else None
+
+
+def _clean_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = _CONTROL_CHARS.sub("", value).strip()
+    # Some absent strings arrive as the literal "null".
+    return None if text in ("", "null") else text
+
+
 @dataclass(slots=True)
 class Weather:
     """Weather sub-object from /status."""
@@ -111,17 +139,26 @@ class Weather:
     def from_dict(cls, data: dict[str, Any]) -> Weather:
         desc = data.get("weatherDescription")
         if isinstance(desc, str):
-            desc = _CONTROL_CHARS.sub("", desc).strip() or None
+            # 2.x sends lower case where 1.x sent upper; keep states stable.
+            desc = _CONTROL_CHARS.sub("", desc).strip().upper() or None
         icon = data.get("icon")
         if isinstance(icon, str):
             icon = _CONTROL_CHARS.sub("", icon).strip() or None
+        temperature = _to_float(data.get("currentTemperatureFull"))
+        if temperature is None:
+            temperature = _to_float(data.get("currentTemperature"))
+        sunrise = _hm_to_time(data.get("sunriseHour"), data.get("sunriseMinute"))
+        sunset = _hm_to_time(data.get("sunsetHour"), data.get("sunsetMinute"))
+        # Both at midnight is the firmware's "weather unavailable" placeholder.
+        if sunrise == sunset == time(0, 0):
+            sunrise = sunset = None
         return cls(
-            temperature=_to_float(data.get("currentTemperature")),
+            temperature=temperature,
             description=desc,
             icon=icon,
             humidity=_to_int(data.get("currentHumidity")),
-            sunrise=_hm_to_time(data.get("sunriseHour"), data.get("sunriseMinute")),
-            sunset=_hm_to_time(data.get("sunsetHour"), data.get("sunsetMinute")),
+            sunrise=sunrise,
+            sunset=sunset,
         )
 
 
@@ -161,8 +198,8 @@ class Nightscout:
     def from_dict(cls, data: dict[str, Any]) -> Nightscout:
         return cls(
             active=bool(data.get("active", False)),
-            glucose=_to_float(data.get("glucose")),
-            trend=data.get("trend"),
+            glucose=_to_float(data.get("glucose")) or None,
+            trend=_clean_text(data.get("trend")),
             last_reading_epoch=_to_int(data.get("lastReadingEpoch")),
             minutes_since_reading=_to_int(data.get("minutesSinceReading")),
             is_outdated=bool(data.get("isOutdated", True)),
@@ -231,6 +268,76 @@ class DeviceConfig:
 
 
 @dataclass(slots=True)
+class Alarm:
+    """One alarm slot from /status.alarm.alarms (2.1.0+)."""
+
+    enabled: bool
+    time: time | None
+    days: tuple[int, ...]  # active day indexes, 0=Sunday
+    snooze_minutes: int | None
+    brightness: int | None
+    sound: int | None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Alarm:
+        days = data.get("days")
+        if not isinstance(days, list):
+            days = []
+        return cls(
+            enabled=_to_bool(data.get("enabled", False)),
+            time=_hm_to_time(data.get("hour"), data.get("minute")),
+            days=tuple(i for i, on in enumerate(days[:7]) if _to_bool(on)),
+            snooze_minutes=_to_int(data.get("snoozeMinutes")),
+            brightness=_to_int(data.get("brightness")),
+            sound=_to_int(data.get("sound")),
+        )
+
+
+@dataclass(slots=True)
+class Buzzer:
+    """Buzzer sub-object from /status."""
+
+    enabled: bool
+    pin: int | None
+    volume: int | None
+    playing: bool
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Buzzer:
+        return cls(
+            enabled=_to_bool(data.get("enabled", False)),
+            pin=_to_int(data.get("pin")),
+            volume=_to_int(data.get("volume")),
+            playing=_to_bool(data.get("playing", False)),
+        )
+
+    @property
+    def configured(self) -> bool:
+        """Whether a buzzer is wired (the firmware uses pin 255 for none)."""
+        return self.pin is not None and self.pin >= 0 and self.pin != 255
+
+
+@dataclass(slots=True)
+class Social:
+    """The /status.sns sub-object (1.7.0+): the configured data source."""
+
+    type: str | None
+    youtube_subscribers: int | None
+    instagram_followers: int | None
+    rss_title: str | None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Social:
+        source = _clean_text(data.get("type"))
+        return cls(
+            type=None if source == "none" else source,
+            youtube_subscribers=_positive_int(data.get("youtubeSubscribers")),
+            instagram_followers=_positive_int(data.get("instagramFollowers")),
+            rss_title=_clean_text(data.get("rssTitle")),
+        )
+
+
+@dataclass(slots=True)
 class Status:
     """Parsed /status response."""
 
@@ -257,10 +364,33 @@ class Status:
     nightscout: Nightscout
     dimming: Dimming
     config: DeviceConfig
+    hide_donation: bool
+    social: Social
+    buzzer: Buzzer | None
+    alarms: tuple[Alarm, ...]  # empty when the firmware has no alarm list
+    alarm_ringing: bool
+    ip_address: str | None  # the device's own report; firmware 2.0.2+
     raw: dict[str, Any] = field(repr=False)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Status:
+    def from_dict(cls, raw: dict[str, Any]) -> Status:
+        data = dict(raw)
+        for group in _STATUS_GROUPS:
+            if isinstance(raw.get(group), dict):
+                data.update(raw[group])
+
+        debug = data.get("debug")
+        ip = debug.get("ip") if isinstance(debug, dict) else None
+        sns = data.get("sns")
+        buzzer = data.get("buzzer")
+        alarm = data.get("alarm")
+        if not isinstance(alarm, dict):
+            alarm = {}
+        # 2.0.x had a single alarm of another shape and no "alarms" list.
+        slots = alarm.get("alarms")
+        if not isinstance(slots, list):
+            slots = []
+
         return cls(
             id=data.get("id"),
             version=data.get("version"),
@@ -285,8 +415,36 @@ class Status:
             nightscout=Nightscout.from_dict(data.get("nightscout", {}) or {}),
             dimming=Dimming.from_dict(data.get("dimming", {}) or {}),
             config=DeviceConfig.from_dict(data.get("config", {}) or {}),
-            raw=data,
+            hide_donation=_to_bool(data.get("hideDonationMsg")),
+            social=Social.from_dict(sns if isinstance(sns, dict) else {}),
+            buzzer=Buzzer.from_dict(buzzer) if isinstance(buzzer, dict) else None,
+            # A malformed slot is kept as a blank so later slots keep their number.
+            alarms=tuple(
+                Alarm.from_dict(a if isinstance(a, dict) else {}) for a in slots
+            ),
+            alarm_ringing=_to_bool(alarm.get("ringing", False)),
+            ip_address=ip if isinstance(ip, str) and ip else None,
+            raw=raw,
         )
+
+    @property
+    def has_nightscout(self) -> bool:
+        """Whether Nightscout is the configured data source.
+
+        nightscout.active only means glucose is on screen right now, so it is
+        just the fallback for firmware that does not report the source.
+        """
+        if self.social.type is None:
+            return self.nightscout.active
+        return self.social.type == "nightscout"
+
+    @property
+    def version_tuple(self) -> tuple[int, ...]:
+        """Firmware version for capability checks; () when unknown."""
+        try:
+            return tuple(int(part) for part in str(self.version).split("."))
+        except ValueError:
+            return ()
 
     @property
     def dimming_active(self) -> bool:
@@ -428,7 +586,7 @@ class DeviceData:
 # --- Client -----------------------------------------------------------------
 
 
-def _normalise_host(host: str) -> str:
+def normalise_host(host: str) -> str:
     """Strip scheme/trailing slash so we control URL construction."""
     host = host.strip()
     for prefix in ("http://", "https://"):
@@ -444,6 +602,21 @@ def _bool_to_int(value: Any) -> Any:
     return value
 
 
+def _check_alarm_number(number: int) -> None:
+    if number not in (1, 2, 3, 4):
+        raise ValueError(f"Alarm number must be 1-4, got {number}")
+
+
+def _alarm_action(number: int, verb: str) -> str:
+    # The first alarm has no digit: alarm_set, then alarm2_set and so on.
+    return f"alarm_{verb}" if number == 1 else f"alarm{number}_{verb}"
+
+
+def _check_command(command: str, allowed: tuple[str, ...]) -> None:
+    if command not in allowed:
+        raise ValueError(f"Unknown command {command!r}, expected one of {allowed}")
+
+
 class ESPTimeCastClient:
     """Async client for a single ESPTimeCast device."""
 
@@ -455,7 +628,7 @@ class ESPTimeCastClient:
         port: int = DEFAULT_PORT,
         timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
-        self._host = _normalise_host(host)
+        self._host = normalise_host(host)
         self._port = port
         self._session = session
         self._timeout = aiohttp.ClientTimeout(total=timeout)
@@ -648,35 +821,160 @@ class ESPTimeCastClient:
     async def go_to_mode(self, mode: str | int) -> None:
         await self.send_action("go_to_mode", mode)
 
-    async def set_display_off(self, value: bool) -> None:
-        # The firmware exposes display power as a toggle action.
-        await self.send_action("display_off", value)
-
     async def enable_rotation(self, value: bool) -> None:
         await self.send_action("enable_rotation", value)
 
     async def clear_message(self) -> None:
         await self.send_action("clear_message")
 
+    async def clear_all_messages(self) -> None:
+        """Clear the temporary and the persistent message (1.9.5+)."""
+        await self.send_action("clear_message_all")
+
+    # -- timers -------------------------------------------------------------
+
     async def start_timer(self, spec: str) -> None:
         """spec e.g. "5M", "1H30M", "90S"."""
         await self.send_action("timer", spec)
 
-    async def stop_timer(self) -> None:
-        await self.send_action("timer_stop")
+    async def timer_command(self, command: str) -> None:
+        """command: pause, resume, stop or restart."""
+        _check_command(command, _TIMER_COMMANDS)
+        await self.send_action(f"timer_{command}")
 
-    async def start_stopwatch(self) -> None:
-        await self.send_action("stopwatch_start")
+    async def adjust_timer(self, minutes: int) -> None:
+        """Add (positive) or subtract (negative) whole minutes."""
+        if minutes == 0:
+            raise ValueError("minutes must not be 0")
+        action = "timer_add" if minutes > 0 else "timer_sub"
+        await self.send_action(action, abs(int(minutes)))
 
-    async def stop_stopwatch(self) -> None:
-        await self.send_action("stopwatch_stop")
+    async def stopwatch_command(self, command: str) -> None:
+        """command: start, pause, resume, restart, reset or clear."""
+        _check_command(command, _STOPWATCH_COMMANDS)
+        if command == "restart":
+            # stopwatch_restart only toggles pause on a running stopwatch.
+            await self.send_action("stopwatch_clear")
+            command = "start"
+        await self.send_action(f"stopwatch_{command}")
 
     async def start_pomodoro(self, spec: str) -> None:
         """spec e.g. "25-5-15"."""
         await self.send_action("pomodoro", spec)
 
-    async def restart_pomodoro(self) -> None:
-        await self.send_action("pomodoro_restart")
+    async def pomodoro_command(self, command: str) -> None:
+        """command: pause, resume, stop or restart."""
+        _check_command(command, _TIMER_COMMANDS)
+        await self.send_action(f"pomodoro_{command}")
+
+    # -- buzzer -------------------------------------------------------------
+
+    async def set_buzzer_enabled(self, on: bool) -> None:
+        await self.send_action("buzzer_enable", on)
+
+    async def set_buzzer_volume(self, volume: int) -> None:
+        await self.send_action("buzzer_volume", int(volume))
+
+    async def stop_buzzer(self) -> None:
+        await self.send_action("buzzer_stop")
+
+    async def play_sound(
+        self, sound: int, *, volume: int | None = None, repeat: bool = False
+    ) -> None:
+        value = str(int(sound))
+        if repeat:
+            # The fields are positional; volume 0 leaves the volume unchanged.
+            value += f":{int(volume or 0)}:1"
+        elif volume is not None:
+            value += f":{int(volume)}"
+        await self.send_action("play_sound", value)
+
+    async def play_rtttl(self, tune: str) -> None:
+        await self.send_action("buzzer_rtttl", tune)
+
+    # -- alarms -------------------------------------------------------------
+
+    async def stop_alarm(self) -> None:
+        await self.send_action("alarm_stop")
+
+    async def snooze_alarm(self) -> None:
+        await self.send_action("alarm_snooze")
+
+    async def set_alarm_enabled(self, number: int, on: bool) -> None:
+        """number: 1-4."""
+        _check_alarm_number(number)
+        await self.send_action(_alarm_action(number, "enable"), on)
+
+    async def save_alarm(
+        self,
+        number: int,
+        *,
+        enabled: bool | None = None,
+        at: time | None = None,
+        days: Iterable[int] | None = None,
+        snooze_minutes: int | None = None,
+        brightness: int | None = None,
+        sound: int | None = None,
+    ) -> None:
+        """Update only the given fields of one alarm (number 1-4).
+
+        days are active indexes, 0=Sunday. Sounds above 3 are ignored by this
+        endpoint on ESP32; use set_alarm_sound for those.
+        """
+        _check_alarm_number(number)
+        fields: dict[str, Any] = {}
+        if enabled is not None:
+            fields["enabled"] = _bool_to_int(enabled)
+        if at is not None:
+            fields["hour"] = at.hour
+            fields["minute"] = at.minute
+        if days is not None:
+            active = set(days)
+            for day in range(7):
+                fields[f"day{day}"] = 1 if day in active else 0
+        if snooze_minutes is not None:
+            fields["snoozeMinutes"] = int(snooze_minutes)
+        if brightness is not None:
+            fields["brightness"] = int(brightness)
+        if sound is not None:
+            fields["sound"] = int(sound)
+        prefix = f"alarm{number - 1}_"
+        await self._request(
+            "POST",
+            "/save_alarm",
+            data={f"{prefix}{key}": value for key, value in fields.items()},
+        )
+
+    async def set_alarm_sound(self, number: int, alarm: Alarm, sound: int) -> None:
+        """Select an alarm sound, keeping the alarm's time, days and state.
+
+        ``alarm`` is the slot's current state: sounds above 3 can only be set
+        through the alarm_set action, which rewrites the whole schedule.
+        """
+        _check_alarm_number(number)
+        if sound <= _SAVE_ALARM_MAX_SOUND:
+            await self.save_alarm(number, sound=sound)
+            return
+        if alarm.time is None:
+            raise ValueError("Alarm has no time; cannot set its sound")
+        # An empty days field means every day, so "-" stands for none.
+        days = "".join(str(day) for day in alarm.days) or "-"
+        await self.send_action(
+            _alarm_action(number, "set"),
+            f"{alarm.time.hour:02d}:{alarm.time.minute:02d}:{days}:{int(sound)}",
+        )
+        # alarm_set always enables the alarm.
+        if alarm.enabled:
+            return
+        try:
+            await self.set_alarm_enabled(number, False)
+        except ESPTimeCastError:
+            try:
+                await self.set_alarm_enabled(number, False)
+            except ESPTimeCastError as err:
+                raise ESPTimeCastError(
+                    f"Could not disable alarm {number} again; it may now be on"
+                ) from err
 
     # -- messages -----------------------------------------------------------
 
@@ -689,6 +987,7 @@ class ESPTimeCastClient:
         seconds: int | None = None,
         big_numbers: bool | None = None,
         interrupt: bool | None = None,
+        sound: int | None = None,
     ) -> None:
         """Display a scrolling message via /set_custom_message.
 
@@ -705,6 +1004,8 @@ class ESPTimeCastClient:
             data["bignumbers"] = 1 if big_numbers else 0
         if interrupt is not None:
             data["allowInterrupt"] = 1 if interrupt else 0
+        if sound is not None:
+            data["play_sound"] = int(sound)
         await self._request("POST", "/set_custom_message", data=data)
 
     async def display_message(

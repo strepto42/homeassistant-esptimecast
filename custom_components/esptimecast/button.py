@@ -15,7 +15,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import ESPTimeCastClient
+from .api import ESPTimeCastClient, Status
 from .coordinator import ESPTimeCastConfigEntry, ESPTimeCastCoordinator
 from .entity import ESPTimeCastEntity
 
@@ -27,6 +27,8 @@ class ESPTimeCastButtonDescription(ButtonEntityDescription):
     press_fn: Callable[[ESPTimeCastClient], Awaitable[Any]]
     # Refresh the coordinator after the press so HA state updates immediately.
     refresh: bool = False
+    # Whether this device has the capability; unsupported actions fail silently.
+    exists_fn: Callable[[Status], bool] = lambda _: True
 
 
 BUTTONS: tuple[ESPTimeCastButtonDescription, ...] = (
@@ -54,6 +56,34 @@ BUTTONS: tuple[ESPTimeCastButtonDescription, ...] = (
         press_fn=lambda c: c.clear_message(),
         refresh=True,
     ),
+    ESPTimeCastButtonDescription(
+        key="clear_all_messages",
+        translation_key="clear_all_messages",
+        press_fn=lambda c: c.clear_all_messages(),
+        refresh=True,
+        exists_fn=lambda s: s.version_tuple >= (1, 9, 5),
+    ),
+    ESPTimeCastButtonDescription(
+        key="stop_alarm",
+        translation_key="stop_alarm",
+        press_fn=lambda c: c.stop_alarm(),
+        refresh=True,
+        exists_fn=lambda s: bool(s.alarms),
+    ),
+    ESPTimeCastButtonDescription(
+        key="snooze_alarm",
+        translation_key="snooze_alarm",
+        press_fn=lambda c: c.snooze_alarm(),
+        refresh=True,
+        exists_fn=lambda s: bool(s.alarms),
+    ),
+    ESPTimeCastButtonDescription(
+        key="stop_buzzer",
+        translation_key="stop_buzzer",
+        press_fn=lambda c: c.stop_buzzer(),
+        refresh=True,
+        exists_fn=lambda s: s.buzzer is not None and s.buzzer.configured,
+    ),
 )
 
 
@@ -65,7 +95,9 @@ async def async_setup_entry(
     """Set up ESPTimeCast buttons."""
     coordinator = entry.runtime_data
     async_add_entities(
-        ESPTimeCastButton(coordinator, description) for description in BUTTONS
+        ESPTimeCastButton(coordinator, description)
+        for description in BUTTONS
+        if description.exists_fn(coordinator.data.status)
     )
 
 

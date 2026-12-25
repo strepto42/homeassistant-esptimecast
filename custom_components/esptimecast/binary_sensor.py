@@ -44,7 +44,14 @@ BINARY_SENSORS: tuple[ESPTimeCastBinarySensorDescription, ...] = (
     ),
 )
 
-# Created only when Nightscout is active.
+# Created only when the firmware has an alarm list.
+ALARM_RINGING = ESPTimeCastBinarySensorDescription(
+    key="alarm_ringing",
+    translation_key="alarm_ringing",
+    value_fn=lambda d: d.status.alarm_ringing,
+)
+
+# Created only when Nightscout is the configured source.
 GLUCOSE_OUTDATED = ESPTimeCastBinarySensorDescription(
     key="glucose_outdated",
     translation_key="glucose_outdated",
@@ -62,8 +69,10 @@ async def async_setup_entry(
     """Set up ESPTimeCast binary sensors."""
     coordinator = entry.runtime_data
     descriptions = list(BINARY_SENSORS)
-    if coordinator.data.status.nightscout.active:
+    if coordinator.data.status.has_nightscout:
         descriptions.append(GLUCOSE_OUTDATED)
+    if coordinator.data.status.alarms:
+        descriptions.append(ALARM_RINGING)
     async_add_entities(
         ESPTimeCastBinarySensor(coordinator, description)
         for description in descriptions
