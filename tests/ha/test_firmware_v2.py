@@ -276,3 +276,58 @@ async def test_v2_buttons(
     with patch(f"{CLIENT}.{key}", new=AsyncMock()) as press:
         await _call(hass, "button", "press", key)
     press.assert_awaited_once_with()
+
+
+async def test_unconfirmed_optimistic_switch_expires(
+    hass: HomeAssistant, mock_client_v2, mock_config_entry
+) -> None:
+    await _setup(hass, mock_config_entry)
+    coordinator = mock_config_entry.runtime_data
+    clock = "custom_components.esptimecast.switch.monotonic"
+
+    with (
+        patch(clock, return_value=1000.0),
+        patch(f"{CLIENT}.set_alarm_enabled", new=AsyncMock()),
+        patch(f"{CLIENT}.persist", new=AsyncMock()),
+    ):
+        await _call(hass, "switch", "turn_on", "alarm_1_enabled")
+
+    # The device keeps reporting the alarm as off.
+    for now, expected in ((1119.0, STATE_ON), (1120.0, STATE_OFF)):
+        with patch(clock, return_value=now):
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+        assert _state(hass, "switch", "alarm_1_enabled") == expected
+
+
+async def _poll_buzzer(
+    hass: HomeAssistant, entry: MockConfigEntry, payload: dict, **state: object
+) -> float:
+    payload["buzzer"].update(state)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    return float(_state(hass, "number", "buzzer_volume"))
+
+
+async def test_buzzer_volume_ignores_temporary_playback_volume(
+    hass: HomeAssistant, mock_client_v2, mock_config_entry, v2_payload
+) -> None:
+    v2_payload["buzzer"]["pin"] = 4
+    await _setup(hass, mock_config_entry)
+    entry = mock_config_entry
+
+    assert await _poll_buzzer(hass, entry, v2_payload, playing=True, volume=10) == 7
+
+    with patch(f"{CLIENT}.set_buzzer_volume", new=AsyncMock()):
+        await _call(hass, "number", "set_value", "buzzer_volume", value=3)
+    assert float(_state(hass, "number", "buzzer_volume")) == 3
+    assert await _poll_buzzer(hass, entry, v2_payload, playing=True, volume=10) == 3
+    assert await _poll_buzzer(hass, entry, v2_payload, playing=False, volume=5) == 5
+
+
+async def test_buzzer_volume_when_first_read_is_while_playing(
+    hass: HomeAssistant, mock_client_v2, mock_config_entry, v2_payload
+) -> None:
+    v2_payload["buzzer"].update(pin=4, playing=True, volume=9)
+    await _setup(hass, mock_config_entry)
+    assert float(_state(hass, "number", "buzzer_volume")) == 9

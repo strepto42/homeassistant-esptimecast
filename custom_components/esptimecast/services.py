@@ -55,6 +55,8 @@ ATTR_REPEAT = "repeat"
 
 # Sounds above this cannot be sent to /save_alarm (the ESP32 ignores them).
 _MAX_SAVE_ALARM_SOUND = 3
+# Older firmware plays sound 1 in place of any sound above this.
+_MAX_OLD_PLAY_SOUND = 3
 
 _ALARM_FIELDS = (
     ATTR_TIME,
@@ -209,6 +211,34 @@ def _require_firmware(
     )
 
 
+def _require_buzzer(coordinator: ESPTimeCastCoordinator) -> None:
+    buzzer = coordinator.data.status.buzzer
+    _require(coordinator, buzzer is not None and buzzer.configured, "a wired buzzer")
+
+
+async def _refuse_while_alarm_rings(coordinator: ESPTimeCastCoordinator) -> None:
+    # Read now, as a poll can be 30 s old. When a new sound ends, the firmware
+    # also switches a ringing alarm off.
+    if (await coordinator.client.get_status()).alarm_ringing:
+        raise HomeAssistantError(
+            f"Cannot play a sound on {coordinator.config_entry.title}: "
+            "an alarm is ringing"
+        )
+
+
+def _check_send_message(coordinator: ESPTimeCastCoordinator, call: ServiceCall) -> None:
+    if ATTR_SOUND in call.data:
+        _require_buzzer(coordinator)
+        _require_firmware(coordinator, (2, 2, 2))
+
+
+def _check_control_stopwatch(
+    coordinator: ESPTimeCastCoordinator, call: ServiceCall
+) -> None:
+    if call.data[ATTR_COMMAND] in ("reset", "clear"):
+        _require_firmware(coordinator, (1, 9, 1))
+
+
 def _check_adjust_timer(coordinator: ESPTimeCastCoordinator, call: ServiceCall) -> None:
     _require_firmware(coordinator, (2, 2, 2))
 
@@ -222,13 +252,14 @@ def _check_set_alarm(coordinator: ESPTimeCastCoordinator, call: ServiceCall) -> 
 
 
 def _check_play_sound(coordinator: ESPTimeCastCoordinator, call: ServiceCall) -> None:
-    buzzer = coordinator.data.status.buzzer
-    _require(coordinator, buzzer is not None and buzzer.configured, "a wired buzzer")
-    if ATTR_RTTTL in call.data:
+    _require_buzzer(coordinator)
+    if ATTR_RTTTL in call.data or call.data[ATTR_SOUND] > _MAX_OLD_PLAY_SOUND:
         _require_firmware(coordinator, (2, 2, 0))
 
 
 async def _send_message(coordinator: ESPTimeCastCoordinator, call: ServiceCall) -> None:
+    if ATTR_SOUND in call.data:
+        await _refuse_while_alarm_rings(coordinator)
     await coordinator.client.send_message(
         call.data[ATTR_MESSAGE],
         speed=call.data.get(ATTR_SPEED),
@@ -266,7 +297,19 @@ async def _control_timer(
 async def _control_stopwatch(
     coordinator: ESPTimeCastCoordinator, call: ServiceCall
 ) -> None:
-    await coordinator.client.stopwatch_command(call.data[ATTR_COMMAND])
+    command = call.data[ATTR_COMMAND]
+    if command == "restart":
+        # The firmware restarts by clearing and then starting. If it would
+        # ignore the start, the clear alone loses the stopwatch.
+        status = await coordinator.client.get_status()
+        if not status.allow_interrupt or (
+            status.dimming.clock_only and status.dimming_active
+        ):
+            raise HomeAssistantError(
+                "Cannot restart the stopwatch while the display refuses a new one "
+                "(protected message or quiet mode)"
+            )
+    await coordinator.client.stopwatch_command(command)
 
 
 async def _start_pomodoro(
@@ -319,14 +362,13 @@ async def _set_alarm(coordinator: ESPTimeCastCoordinator, call: ServiceCall) -> 
     # The firmware silently ignores sound ids it does not have.
     alarms = (await client.get_status()).alarms
     if number > len(alarms) or alarms[number - 1].sound != sound:
-        # Any other changes were applied, so show them.
-        await coordinator.async_request_refresh()
         raise HomeAssistantError(
             f"The device did not accept alarm {number} sound {sound}"
         )
 
 
 async def _play_sound(coordinator: ESPTimeCastCoordinator, call: ServiceCall) -> None:
+    await _refuse_while_alarm_rings(coordinator)
     if ATTR_RTTTL in call.data:
         await coordinator.client.play_rtttl(call.data[ATTR_RTTTL])
         return
@@ -341,12 +383,17 @@ _Action = Callable[[ESPTimeCastCoordinator, ServiceCall], Awaitable[None]]
 _Check = Callable[[ESPTimeCastCoordinator, ServiceCall], None]
 
 _SERVICES: tuple[tuple[str, _Action, Any, _Check | None], ...] = (
-    (SERVICE_SEND_MESSAGE, _send_message, SEND_MESSAGE_SCHEMA, None),
+    (SERVICE_SEND_MESSAGE, _send_message, SEND_MESSAGE_SCHEMA, _check_send_message),
     (SERVICE_CLEAR_MESSAGE, _clear_message, CLEAR_MESSAGE_SCHEMA, None),
     (SERVICE_START_TIMER, _start_timer, START_TIMER_SCHEMA, None),
     (SERVICE_ADJUST_TIMER, _adjust_timer, ADJUST_TIMER_SCHEMA, _check_adjust_timer),
     (SERVICE_CONTROL_TIMER, _control_timer, CONTROL_TIMER_SCHEMA, None),
-    (SERVICE_CONTROL_STOPWATCH, _control_stopwatch, CONTROL_STOPWATCH_SCHEMA, None),
+    (
+        SERVICE_CONTROL_STOPWATCH,
+        _control_stopwatch,
+        CONTROL_STOPWATCH_SCHEMA,
+        _check_control_stopwatch,
+    ),
     (SERVICE_START_POMODORO, _start_pomodoro, START_POMODORO_SCHEMA, None),
     (SERVICE_CONTROL_POMODORO, _control_pomodoro, CONTROL_POMODORO_SCHEMA, None),
     (SERVICE_SET_ALARM, _set_alarm, SET_ALARM_SCHEMA, _check_set_alarm),
@@ -368,9 +415,12 @@ def _register(
             for coordinator in coordinators:
                 check(coordinator, call)
         for coordinator in coordinators:
-            with _device_errors():
-                await action(coordinator, call)
-            await coordinator.async_request_refresh()
+            try:
+                with _device_errors():
+                    await action(coordinator, call)
+            finally:
+                # A failed action may still have changed something.
+                await coordinator.async_request_refresh()
 
     hass.services.async_register(DOMAIN, name, _handle, schema=schema)
 

@@ -36,7 +36,7 @@ controls as native Home Assistant entities, plus services for messages and timer
   - **Alarms** (firmware 2.1.0+): an on/off switch and a time for each of the
     four alarms, plus stop and snooze buttons.
   - **Buzzer** (when a buzzer pin is set on the device): on/off switch, volume,
-    and a stop button.
+    and a stop button. *Stop buzzer* also dismisses a ringing alarm.
 - **Services:** see [Services](#services).
 
 Alarm, buzzer and social entities appear only when the device reports those
@@ -53,13 +53,13 @@ they reflect the last saved value.
 
 | Service | Purpose |
 |---|---|
-| `send_message` | Show a message, with speed, scrolls, auto-clear, large font, protection and an optional sound |
+| `send_message` | Show a message, with speed, scrolls, auto-clear, large font, protection and an optional sound (buzzer and firmware 2.2.2+) |
 | `clear_message` | Clear the temporary message |
 | `start_timer`, `adjust_timer`, `control_timer` | Start a timer; add or subtract minutes (firmware 2.2.2+); pause, resume, stop or restart it |
-| `control_stopwatch` | Start, pause, resume, restart, reset or clear the stopwatch |
+| `control_stopwatch` | Start, pause, resume, restart, reset or clear the stopwatch. Reset and clear need firmware 1.9.1+. Clear also ends a countdown timer or Pomodoro |
 | `start_pomodoro`, `control_pomodoro` | Start a Pomodoro session with custom durations; pause, resume, stop or restart it |
 | `set_alarm` | Set an alarm's time, days, sound, brightness, snooze or enabled state (firmware 2.1.0+). Fields you leave out keep their value |
-| `play_sound` | Play a built-in or uploaded sound, or an RTTTL melody (firmware 2.2.0+). Needs a buzzer |
+| `play_sound` | Play a built-in or uploaded sound, or an RTTTL melody. Needs a buzzer; RTTTL and sounds above 3 need firmware 2.2.0+. Refused while an alarm rings, as is a message with a sound |
 
 ```yaml
 action: esptimecast.set_alarm

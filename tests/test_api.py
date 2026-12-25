@@ -785,3 +785,42 @@ def _url(raw: str):
     from yarl import URL
 
     return URL(raw)
+
+
+# --- review fixes -----------------------------------------------------------
+
+
+def test_status_ip_address(api_module, status_payload, status_payload_v2):
+    assert api_module.Status.from_dict(status_payload_v2).ip_address == "192.0.2.10"
+    # Not reported before firmware 2.0.2.
+    assert api_module.Status.from_dict(status_payload).ip_address is None
+    assert api_module.Status.from_dict({"debug": None}).ip_address is None
+
+
+def test_normalise_host(api_module):
+    assert api_module.normalise_host(" HTTP://clock.local/ ") == "clock.local"
+
+
+async def test_set_alarm_sound_retries_disable(client, api_module):
+    url = "http://esptimecast.local/action"
+    with aioresponses() as m:
+        m.post(url, body="OK")
+        m.post(url, status=409, body="busy")
+        m.post(url, body="OK")
+        await client.set_alarm_sound(3, _alarm(api_module, enabled=False), 12)
+        assert [list(b) for b in _bodies(m, "/action")] == [
+            ["alarm3_set"],
+            ["alarm3_enable"],
+            ["alarm3_enable"],
+        ]
+
+
+async def test_set_alarm_sound_reports_alarm_left_on(client, api_module):
+    url = "http://esptimecast.local/action"
+    with aioresponses() as m:
+        m.post(url, body="OK")
+        m.post(url, status=409, body="busy", repeat=True)
+        with pytest.raises(api_module.ESPTimeCastError, match="may now be on") as err:
+            await client.set_alarm_sound(3, _alarm(api_module, enabled=False), 12)
+        assert isinstance(err.value.__cause__, api_module.ESPTimeCastBusyError)
+        assert len(_bodies(m, "/action")) == 3

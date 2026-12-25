@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from time import monotonic
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
@@ -24,6 +25,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .api import DeviceData, ESPTimeCastClient, FullConfig
 from .coordinator import ESPTimeCastConfigEntry, ESPTimeCastCoordinator
 from .entity import ESPTimeCastEntity
+
+# Longest an unconfirmed toggle is shown. Something else (e.g. set_alarm) may
+# have changed the setting again before any poll saw our value.
+_OPTIMISTIC_SECONDS = 120
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -151,13 +156,14 @@ class _OptimisticSwitch(ESPTimeCastEntity, SwitchEntity):
     """Base switch that holds an optimistic value until the device confirms it.
 
     This avoids the "jump" where a poll that lands before the device has applied
-    a change briefly reverts the switch. The optimistic value is only released
-    once the polled state matches it; later external changes are then reflected.
+    a change briefly reverts the switch. The optimistic value is released once
+    the polled state matches it, or after a time limit.
     """
 
     def __init__(self, coordinator: ESPTimeCastCoordinator, key: str) -> None:
         super().__init__(coordinator, key)
         self._optimistic: bool | None = None
+        self._written_at = 0.0
 
     def _device_state(self) -> bool:
         raise NotImplementedError
@@ -167,7 +173,10 @@ class _OptimisticSwitch(ESPTimeCastEntity, SwitchEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        if self._optimistic is not None and self._device_state() == self._optimistic:
+        if self._optimistic is not None and (
+            self._device_state() == self._optimistic
+            or monotonic() - self._written_at >= _OPTIMISTIC_SECONDS
+        ):
             self._optimistic = None
         super()._handle_coordinator_update()
 
@@ -184,6 +193,7 @@ class _OptimisticSwitch(ESPTimeCastEntity, SwitchEntity):
         # source for the toggles /status does not report).
         await self.coordinator.client.persist()
         self._optimistic = on
+        self._written_at = monotonic()
         self.async_write_ha_state()
         await self.coordinator.async_request_refresh()
 

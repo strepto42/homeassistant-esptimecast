@@ -369,6 +369,7 @@ class Status:
     buzzer: Buzzer | None
     alarms: tuple[Alarm, ...]  # empty when the firmware has no alarm list
     alarm_ringing: bool
+    ip_address: str | None  # the device's own report; firmware 2.0.2+
     raw: dict[str, Any] = field(repr=False)
 
     @classmethod
@@ -378,6 +379,8 @@ class Status:
             if isinstance(raw.get(group), dict):
                 data.update(raw[group])
 
+        debug = data.get("debug")
+        ip = debug.get("ip") if isinstance(debug, dict) else None
         sns = data.get("sns")
         buzzer = data.get("buzzer")
         alarm = data.get("alarm")
@@ -420,6 +423,7 @@ class Status:
                 Alarm.from_dict(a if isinstance(a, dict) else {}) for a in slots
             ),
             alarm_ringing=_to_bool(alarm.get("ringing", False)),
+            ip_address=ip if isinstance(ip, str) and ip else None,
             raw=raw,
         )
 
@@ -582,7 +586,7 @@ class DeviceData:
 # --- Client -----------------------------------------------------------------
 
 
-def _normalise_host(host: str) -> str:
+def normalise_host(host: str) -> str:
     """Strip scheme/trailing slash so we control URL construction."""
     host = host.strip()
     for prefix in ("http://", "https://"):
@@ -624,7 +628,7 @@ class ESPTimeCastClient:
         port: int = DEFAULT_PORT,
         timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
-        self._host = _normalise_host(host)
+        self._host = normalise_host(host)
         self._port = port
         self._session = session
         self._timeout = aiohttp.ClientTimeout(total=timeout)
@@ -960,8 +964,17 @@ class ESPTimeCastClient:
             f"{alarm.time.hour:02d}:{alarm.time.minute:02d}:{days}:{int(sound)}",
         )
         # alarm_set always enables the alarm.
-        if not alarm.enabled:
+        if alarm.enabled:
+            return
+        try:
             await self.set_alarm_enabled(number, False)
+        except ESPTimeCastError:
+            try:
+                await self.set_alarm_enabled(number, False)
+            except ESPTimeCastError as err:
+                raise ESPTimeCastError(
+                    f"Could not disable alarm {number} again; it may now be on"
+                ) from err
 
     # -- messages -----------------------------------------------------------
 

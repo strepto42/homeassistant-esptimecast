@@ -142,7 +142,7 @@
         },
         "sound": {
           "name": "Sound",
-          "description": "Buzzer sound to play with the message (1-28). 1-3 are patterns, 4-8 are built-in tunes, 9 and up are your uploaded tunes. Needs a buzzer."
+          "description": "Buzzer sound to play with the message (1-28). 1-3 are patterns, 4-8 are built-in tunes, 9 and up are your uploaded tunes. Needs a buzzer and firmware 2.2.2 or later. Refused while an alarm rings."
         }
       }
     },
@@ -200,7 +200,7 @@
     },
     "control_stopwatch": {
       "name": "Control stopwatch",
-      "description": "Controls the stopwatch. Start also pauses a running stopwatch and resumes a paused one. Clear exits the stopwatch.",
+      "description": "Controls the stopwatch. Start also pauses a running stopwatch and resumes a paused one. Clear ends whichever timer is running, including a countdown timer or Pomodoro. Reset and clear need firmware 1.9.1 or later.",
       "fields": {
         "device_id": {
           "name": "Device",
@@ -288,7 +288,7 @@
     },
     "play_sound": {
       "name": "Play sound",
-      "description": "Plays a built-in sound or an RTTTL tune on the buzzer. Needs a configured buzzer.",
+      "description": "Plays a built-in sound or an RTTTL tune on the buzzer. Needs a configured buzzer. Refused while an alarm rings.",
       "fields": {
         "device_id": {
           "name": "Device",
@@ -296,7 +296,7 @@
         },
         "sound": {
           "name": "Sound",
-          "description": "Sound to play (1-28). 1-3 are patterns, 4-8 are built-in tunes, 9 and up are your uploaded tunes. Use either this or RTTTL."
+          "description": "Sound to play (1-28). 1-3 are patterns, 4-8 are built-in tunes, 9 and up are your uploaded tunes. Sounds above 3 need firmware 2.2.0 or later. Use either this or RTTTL."
         },
         "rtttl": {
           "name": "RTTTL tune",

@@ -136,3 +136,55 @@ async def test_zeroconf_unique_id_match_still_updates_host(
     )
     assert result["type"] is FlowResultType.ABORT
     assert mock_config_entry.data[CONF_HOST] == "192.168.1.50"
+
+
+async def _user_flow(hass: HomeAssistant, host: str):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: host}
+    )
+
+
+async def test_same_ip_on_normal_entry_does_not_block(
+    hass: HomeAssistant, mock_client
+) -> None:
+    # Another clock that has since lost this address to the new one.
+    MockConfigEntry(
+        domain=DOMAIN, unique_id="kitchen.local", data={CONF_HOST: "192.168.1.50"}
+    ).add_to_hass(hass)
+    result = await _user_flow(hass, "192.168.1.50")
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.parametrize(
+    ("stored", "entered"),
+    [
+        ("HTTP://Clock.Local./", "clock.local"),
+        ("clock.local", "http://CLOCK.local/"),
+        # Only the device's own report links these (mdns name and debug.ip).
+        ("esptimecast.local", "192.168.1.9"),
+        ("192.0.2.10", "clock.local"),
+    ],
+)
+async def test_legacy_entry_matched_by_any_device_address(
+    hass: HomeAssistant, mock_client_v2, stored, entered
+) -> None:
+    MockConfigEntry(
+        domain=DOMAIN, unique_id=stored.lower(), data={CONF_HOST: stored}
+    ).add_to_hass(hass)
+    result = await _user_flow(hass, entered)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_zeroconf_legacy_entry_matched_by_device_ip(
+    hass: HomeAssistant, mock_client_v2
+) -> None:
+    _legacy_entry("192.0.2.10").add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_zeroconf_info()
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"

@@ -74,8 +74,9 @@ async def _call(hass: HomeAssistant, service: str, device_id, **data) -> None:
 
 
 async def test_send_message_sound(
-    hass: HomeAssistant, mock_client_v2, mock_config_entry, commands
+    hass: HomeAssistant, mock_client_v2, mock_config_entry, v2_payload, commands
 ) -> None:
+    v2_payload["buzzer"]["pin"] = 4
     device_id = await _setup(hass, mock_config_entry)
     await _call(hass, "send_message", device_id, message="HI", sound=28)
     assert commands["send_message"].await_args.kwargs["sound"] == 28
@@ -392,4 +393,138 @@ async def test_set_alarm_reports_ignored_sound(
         pytest.raises(HomeAssistantError, match=f"alarm 1.*sound {sound}"),
     ):
         await _call(hass, "set_alarm", device_id, alarm=1, enabled=True, sound=sound)
+    poll.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("version", "pin", "service", "data", "message"),
+    [
+        ("1.9.0", 4, "control_stopwatch", {"command": "reset"}, "1.9.1"),
+        ("1.9.0", 4, "control_stopwatch", {"command": "clear"}, "1.9.1"),
+        ("2.2.6", 255, "send_message", {"message": "HI", "sound": 1}, "buzzer"),
+        ("2.2.1", 4, "send_message", {"message": "HI", "sound": 1}, "2.2.2"),
+        ("2.1.0", 4, "play_sound", {"sound": 4}, "2.2.0"),
+    ],
+)
+async def test_more_capability_failures(
+    hass: HomeAssistant,
+    mock_client_v2,
+    mock_config_entry,
+    v2_payload,
+    commands,
+    version,
+    pin,
+    service,
+    data,
+    message,
+) -> None:
+    v2_payload["identity"]["version"] = version
+    v2_payload["buzzer"]["pin"] = pin
+    device_id = await _setup(hass, mock_config_entry)
+    with pytest.raises(ServiceValidationError, match=message):
+        await _call(hass, service, device_id, **data)
+    assert _sent(commands) == []
+
+
+@pytest.mark.parametrize(
+    ("version", "service", "data", "method"),
+    [
+        ("1.6.0", "control_stopwatch", {"command": "restart"}, "stopwatch_command"),
+        ("1.9.1", "control_stopwatch", {"command": "reset"}, "stopwatch_command"),
+        ("2.1.0", "play_sound", {"sound": 3}, "play_sound"),
+    ],
+)
+async def test_capability_boundaries(
+    hass: HomeAssistant,
+    mock_client_v2,
+    mock_config_entry,
+    v2_payload,
+    commands,
+    version,
+    service,
+    data,
+    method,
+) -> None:
+    v2_payload["identity"]["version"] = version
+    v2_payload["buzzer"]["pin"] = 4
+    device_id = await _setup(hass, mock_config_entry)
+    await _call(hass, service, device_id, **data)
+    assert _sent(commands) == [method]
+
+
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [
+        ("play_sound", {"sound": 1}),
+        ("play_sound", {"rtttl": "a:d=4:c"}),
+        ("send_message", {"message": "HI", "sound": 1}),
+    ],
+)
+async def test_no_sound_while_alarm_rings(
+    hass: HomeAssistant,
+    mock_client_v2,
+    mock_config_entry,
+    v2_payload,
+    commands,
+    service,
+    data,
+) -> None:
+    v2_payload["buzzer"]["pin"] = 4
+    device_id = await _setup(hass, mock_config_entry)
+    # Started ringing since the last poll.
+    v2_payload["alarm"]["ringing"] = True
+    with pytest.raises(HomeAssistantError, match="alarm is ringing"):
+        await _call(hass, service, device_id, **data)
+    assert _sent(commands) == []
+
+
+async def test_message_without_sound_does_not_read_status(
+    hass: HomeAssistant, mock_client_v2, mock_config_entry, commands
+) -> None:
+    device_id = await _setup(hass, mock_config_entry)
+    coordinator = mock_config_entry.runtime_data
+    with (
+        # A poll would read the status too.
+        patch.object(coordinator, "async_request_refresh", new=AsyncMock()),
+        patch(f"{CLIENT}.get_status", new=AsyncMock()) as read,
+    ):
+        await _call(hass, "send_message", device_id, message="HI")
+    read.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"display": {"allowInterrupt": False}},
+        # Clock-only dimming window (21:00 to 06:00) in progress.
+        {"runtime": {"localTime": "22:00:00"}},
+    ],
+)
+async def test_stopwatch_restart_refused_when_start_would_be_ignored(
+    hass: HomeAssistant,
+    mock_client_v2,
+    mock_config_entry,
+    v2_payload,
+    commands,
+    state,
+) -> None:
+    device_id = await _setup(hass, mock_config_entry)
+    for group, values in state.items():
+        v2_payload[group].update(values)
+    with pytest.raises(HomeAssistantError, match="stopwatch"):
+        await _call(hass, "control_stopwatch", device_id, command="restart")
+    assert _sent(commands) == []
+
+
+async def test_refresh_after_failed_action(
+    hass: HomeAssistant, mock_client_v2, mock_config_entry, commands
+) -> None:
+    device_id = await _setup(hass, mock_config_entry)
+    commands["start_timer"].side_effect = ESPTimeCastConnectionError("boom")
+    coordinator = mock_config_entry.runtime_data
+    with (
+        patch.object(coordinator, "async_request_refresh", new=AsyncMock()) as poll,
+        pytest.raises(HomeAssistantError, match="boom"),
+    ):
+        await _call(hass, "start_timer", device_id, duration=60)
     poll.assert_awaited_once()
