@@ -1,0 +1,256 @@
+{
+  "identity": {
+    "id": "esptimecast",
+    "version": "2.2.6",
+    "hardware": "MAX7219_FC16",
+    "board": "esp32"
+  },
+  "display": {
+    "displayMode": 0,
+    "displayBusy": false,
+    "allowInterrupt": true,
+    "mode": "clock",
+    "message": "",
+    "displayOff": false,
+    "brightness": 15,
+    "lastBrightnessBeforeOff": 7
+  },
+  "runtime": {
+    "device_runtime": "4758:29:41",
+    "session_runtime": 234,
+    "wifi_signal": -45,
+    "mdns_url": "esptimecast.local",
+    "time_synced": true,
+    "localTime": "18:38:37",
+    "epochTime": 1798187917
+  },
+  "countdown": {
+    "enabled": false,
+    "targetTimestamp": 0,
+    "label": "",
+    "isDramatic": false,
+    "remaining": 0
+  },
+  "weather": {
+    "currentTemperature": 25,
+    "currentTemperatureFull": 24.8,
+    "weatherDescription": "clear sky",
+    "descriptionShort": "Clear",
+    "icon": "01d",
+    "city": "Redacted",
+    "currentHumidity": 69,
+    "sunriseHour": 4,
+    "sunriseMinute": 51,
+    "sunsetHour": 18,
+    "sunsetMinute": 43
+  },
+  "nightscout": {
+    "active": false,
+    "glucose": 0,
+    "trend": "null",
+    "lastReadingEpoch": null,
+    "minutesSinceReading": null,
+    "isOutdated": true
+  },
+  "sns": {
+    "type": "none",
+    "youtubeSubscribers": 0,
+    "instagramFollowers": 0,
+    "rssTitle": "null"
+  },
+  "config": {
+    "ssid": "REDACTED",
+    "openWeatherApiKey": "***HIDDEN***",
+    "openWeatherCity": "0.0000",
+    "weatherUnits": "metric",
+    "clockDuration": 10000,
+    "weatherDuration": 5000,
+    "timeZone": "Etc/UTC",
+    "language": "en",
+    "flipDisplay": false,
+    "twelveHourToggle": true,
+    "showDate": false,
+    "showHumidity": true,
+    "ntpServer1": "pool.ntp.org",
+    "ntpServer2": "time.nist.gov"
+  },
+  "dimming": {
+    "dimmingEnabled": true,
+    "dimStartHour": 21,
+    "dimStartMinute": 0,
+    "dimEndHour": 6,
+    "dimEndMinute": 0,
+    "autoDimmingEnabled": false,
+    "clockOnlyDuringDimming": true
+  },
+  "donations": {
+    "hideDonationMsg": true,
+    "nextDonationTime": "N/A"
+  },
+  "pins": {
+    "clk": 18,
+    "cs": 23,
+    "data": 5
+  },
+  "buttons": [
+    {
+      "pin": -1,
+      "shortAction": "",
+      "longAction": ""
+    },
+    {
+      "pin": -1,
+      "shortAction": "",
+      "longAction": ""
+    },
+    {
+      "pin": -1,
+      "shortAction": "",
+      "longAction": ""
+    },
+    {
+      "pin": -1,
+      "shortAction": "",
+      "longAction": ""
+    }
+  ],
+  "buzzer": {
+    "enabled": false,
+    "pin": 255,
+    "volume": 7,
+    "playing": false,
+    "repeating": false,
+    "events": [
+      {
+        "name": "alarm",
+        "enabled": true,
+        "sound": 3,
+        "repeat": true
+      },
+      {
+        "name": "countdown",
+        "enabled": true,
+        "sound": 3,
+        "repeat": true
+      },
+      {
+        "name": "timer",
+        "enabled": true,
+        "sound": 3,
+        "repeat": true
+      },
+      {
+        "name": "pomodoro_work",
+        "enabled": true,
+        "sound": 3,
+        "repeat": false
+      },
+      {
+        "name": "pomodoro_break",
+        "enabled": true,
+        "sound": 2,
+        "repeat": false
+      },
+      {
+        "name": "stopwatch",
+        "enabled": true,
+        "sound": 1,
+        "repeat": false
+      },
+      {
+        "name": "button",
+        "enabled": true,
+        "sound": 1,
+        "repeat": false
+      }
+    ]
+  },
+  "alarm": {
+    "alarms": [
+      {
+        "enabled": false,
+        "hour": 7,
+        "minute": 0,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "snoozeMinutes": 15,
+        "brightness": 10,
+        "sound": 3
+      },
+      {
+        "enabled": false,
+        "hour": 7,
+        "minute": 0,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "snoozeMinutes": 15,
+        "brightness": 10,
+        "sound": 3
+      },
+      {
+        "enabled": false,
+        "hour": 7,
+        "minute": 0,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "snoozeMinutes": 15,
+        "brightness": 10,
+        "sound": 3
+      },
+      {
+        "enabled": false,
+        "hour": 7,
+        "minute": 0,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "snoozeMinutes": 15,
+        "brightness": 10,
+        "sound": 3
+      }
+    ],
+    "ringing": false,
+    "ringingIndex": -1
+  },
+  "debug": {
+    "freeHeap": 162564,
+    "minFreeHeap": 113740,
+    "maxAllocHeap": 110580,
+    "heapFrag": 32,
+    "resetReason": 4,
+    "resetReasonText": "PANIC",
+    "uptime": 234,
+    "sketchFree": 1966080,
+    "ip": "192.0.2.10",
+    "wifiRssi": -45,
+    "wifiChannel": 9,
+    "wifiBssid": "00:00:00:00:00:00"
+  }
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -92,3 +93,46 @@ async def test_zeroconf_ignores_non_esptimecast(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "not_esptimecast"
+
+
+def _legacy_entry(host: str) -> MockConfigEntry:
+    # The previous release could not read the grouped 2.x payload, so it used
+    # the host as the unique ID.
+    return MockConfigEntry(domain=DOMAIN, unique_id=host, data={CONF_HOST: host})
+
+
+async def test_user_flow_aborts_on_legacy_entry_with_same_host(
+    hass: HomeAssistant, mock_client
+) -> None:
+    _legacy_entry("192.168.1.50").add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "192.168.1.50"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+@pytest.mark.parametrize("stored", ["192.168.1.50", "esptimecast.local"])
+async def test_zeroconf_aborts_on_legacy_entry(
+    hass: HomeAssistant, mock_client, stored
+) -> None:
+    _legacy_entry(stored).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_zeroconf_info()
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_zeroconf_unique_id_match_still_updates_host(
+    hass: HomeAssistant, mock_client, mock_config_entry: MockConfigEntry
+) -> None:
+    mock_config_entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_zeroconf_info()
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert mock_config_entry.data[CONF_HOST] == "192.168.1.50"

@@ -24,20 +24,38 @@ MODEL: Final = "ESPTimeCast"
 # Zeroconf service type advertised by the firmware (MDNS.addService("http", "tcp", 80)).
 ZEROCONF_SERVICE_TYPE: Final = "_http._tcp.local."
 
-# Display modes exposed by the firmware (go_to_mode accepts these names or 0-7).
-DISPLAY_MODES: Final = [
-    "clock",
-    "weather",
-    "weather_desc",
-    "countdown",
-    "nightscout",
-    "date",
-    "message",
-    "timer",
-]
-
-# Languages supported by the firmware web UI.
-LANGUAGES: Final = ["en", "ja", "sv"]
+# Languages supported by the firmware web UI (code -> English name).
+LANGUAGES: Final[dict[str, str]] = {
+    "af": "Afrikaans",
+    "hr": "Croatian",
+    "cz": "Czech",
+    "da": "Danish",
+    "nl": "Dutch",
+    "en": "English",
+    "eo": "Esperanto",
+    "et": "Estonian",
+    "fi": "Finnish",
+    "fr": "French",
+    "de": "German",
+    "hu": "Hungarian",
+    "it": "Italian",
+    "ga": "Irish",
+    "ja": "Japanese",
+    "lv": "Latvian",
+    "lt": "Lithuanian",
+    "no": "Norwegian",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "ro": "Romanian",
+    "ru": "Russian",
+    "sr": "Serbian",
+    "sk": "Slovak",
+    "sl": "Slovenian",
+    "es": "Spanish",
+    "sv": "Swedish",
+    "sw": "Swahili",
+    "tr": "Turkish",
+}
 
 # Weather unit options.
 UNITS: Final = ["metric", "imperial"]

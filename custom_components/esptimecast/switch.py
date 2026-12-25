@@ -83,9 +83,18 @@ SWITCHES: tuple[ESPTimeCastSwitchDescription, ...] = (
         key="hide_donation",
         translation_key="hide_donation",
         entity_category=EntityCategory.CONFIG,
-        value_fn=lambda d: bool(d.status.raw.get("hideDonationMsg", False)),
+        value_fn=lambda d: d.status.hide_donation,
         set_fn=lambda c, on: c.set_hide_donation(on),
     ),
+)
+
+# Created only when a buzzer is wired.
+BUZZER_SWITCH = ESPTimeCastSwitchDescription(
+    key="buzzer",
+    translation_key="buzzer",
+    entity_category=EntityCategory.CONFIG,
+    value_fn=lambda d: d.status.buzzer is not None and d.status.buzzer.enabled,
+    set_fn=lambda c, on: c.set_buzzer_enabled(on),
 )
 
 # Toggles /status does not report; state held locally.
@@ -127,6 +136,13 @@ async def async_setup_entry(
     entities.extend(
         ESPTimeCastStoredSwitch(coordinator, description)
         for description in STORED_SWITCHES
+    )
+    status = coordinator.data.status
+    if status.buzzer is not None and status.buzzer.configured:
+        entities.append(ESPTimeCastSwitch(coordinator, BUZZER_SWITCH))
+    entities.extend(
+        ESPTimeCastAlarmSwitch(coordinator, number)
+        for number in range(1, len(status.alarms) + 1)
     )
     async_add_entities(entities)
 
@@ -221,3 +237,27 @@ class ESPTimeCastStoredSwitch(_OptimisticSwitch):
 
     async def _device_set(self, on: bool) -> None:
         await self.entity_description.set_fn(self.coordinator.client, on)
+
+
+class ESPTimeCastAlarmSwitch(_OptimisticSwitch):
+    """Enables or disables one of the device's alarms (numbered from 1)."""
+
+    _attr_translation_key = "alarm_enabled"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: ESPTimeCastCoordinator, number: int) -> None:
+        super().__init__(coordinator, f"alarm_{number}_enabled")
+        self._number = number
+        self._attr_translation_placeholders = {"number": str(number)}
+
+    @property
+    def available(self) -> bool:
+        alarms = self.coordinator.data.status.alarms
+        return super().available and self._number <= len(alarms)
+
+    def _device_state(self) -> bool:
+        alarms = self.coordinator.data.status.alarms
+        return self._number <= len(alarms) and alarms[self._number - 1].enabled
+
+    async def _device_set(self, on: bool) -> None:
+        await self.coordinator.client.set_alarm_enabled(self._number, on)

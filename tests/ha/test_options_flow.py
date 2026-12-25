@@ -8,6 +8,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.esptimecast.const import LANGUAGES
+
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     entry.add_to_hass(hass)
@@ -118,3 +120,28 @@ async def test_options_flow_save_failure_shows_error(
         )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "save_failed"}
+
+
+def _language_options(result) -> list[dict[str, str]]:
+    for key, value in result["data_schema"].schema.items():
+        if key == "language":
+            return value.config["options"]
+    raise AssertionError("no language field")
+
+
+async def test_options_flow_language_names(
+    hass: HomeAssistant, mock_client, mock_config_entry
+) -> None:
+    await _setup(hass, mock_config_entry)
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    options = _language_options(result)
+    assert {o["value"]: o["label"] for o in options} == LANGUAGES
+
+
+async def test_options_flow_keeps_unknown_device_language(
+    hass: HomeAssistant, mock_client, mock_config_entry, config_obj
+) -> None:
+    config_obj.language = "zz"
+    await _setup(hass, mock_config_entry)
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    assert {"value": "zz", "label": "zz"} in _language_options(result)

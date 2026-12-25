@@ -64,12 +64,16 @@
       "sunrise": { "name": "Sunrise" },
       "sunset": { "name": "Sunset" },
       "countdown_remaining": { "name": "Countdown remaining" },
-      "glucose": { "name": "Glucose" }
+      "glucose": { "name": "Glucose" },
+      "youtube_subscribers": { "name": "YouTube subscribers" },
+      "instagram_followers": { "name": "Instagram followers" },
+      "rss_title": { "name": "RSS title" }
     },
     "binary_sensor": {
       "time_synced": { "name": "Time synced" },
       "dimming_active": { "name": "Dimming active" },
-      "glucose_outdated": { "name": "Glucose outdated" }
+      "glucose_outdated": { "name": "Glucose outdated" },
+      "alarm_ringing": { "name": "Alarm ringing" }
     },
     "switch": {
       "flip": { "name": "Flip display" },
@@ -79,8 +83,16 @@
       "show_humidity": { "name": "Show humidity" },
       "animated_seconds": { "name": "Animated seconds" },
       "show_weather_description": { "name": "Show weather description" },
-      "clock_only_dimming": { "name": "Clock only during dimming" },
-      "hide_donation": { "name": "Hide donation message" }
+      "clock_only_dimming": { "name": "Quiet mode during dimming" },
+      "hide_donation": { "name": "Hide donation message" },
+      "alarm_enabled": { "name": "Alarm {number}" },
+      "buzzer": { "name": "Buzzer" }
+    },
+    "number": {
+      "buzzer_volume": { "name": "Buzzer volume" }
+    },
+    "time": {
+      "alarm_time": { "name": "Alarm {number} time" }
     },
     "light": {
       "display": { "name": "Display" }
@@ -88,7 +100,11 @@
     "button": {
       "next_mode": { "name": "Next mode" },
       "previous_mode": { "name": "Previous mode" },
-      "clear_message": { "name": "Clear message" }
+      "clear_message": { "name": "Clear message" },
+      "clear_all_messages": { "name": "Clear all messages" },
+      "stop_alarm": { "name": "Stop alarm" },
+      "snooze_alarm": { "name": "Snooze alarm" },
+      "stop_buzzer": { "name": "Stop buzzer" }
     },
     "text": {
       "custom_message": { "name": "Custom message" }
@@ -123,6 +139,10 @@
         "interrupt": {
           "name": "Interruptible",
           "description": "Allow this message to be interrupted by another."
+        },
+        "sound": {
+          "name": "Sound",
+          "description": "Buzzer sound to play with the message (1-28). 1-3 are patterns, 4-8 are built-in tunes, 9 and up are your uploaded tunes. Needs a buzzer."
         }
       }
     },
@@ -133,6 +153,162 @@
         "device_id": {
           "name": "Device",
           "description": "The ESPTimeCast device to target."
+        }
+      }
+    },
+    "start_timer": {
+      "name": "Start timer",
+      "description": "Starts a countdown timer on the device. The timer can run for up to 24 hours.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Timer length, from 1 second to 24 hours."
+        }
+      }
+    },
+    "adjust_timer": {
+      "name": "Adjust timer",
+      "description": "Adds minutes to or removes minutes from the timer. Starts a timer if none runs. Needs firmware 2.2.2 or later.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Minutes to add (positive) or remove (negative). Zero is not allowed."
+        }
+      }
+    },
+    "control_timer": {
+      "name": "Control timer",
+      "description": "Pauses, resumes, stops or restarts the timer.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "command": {
+          "name": "Command",
+          "description": "Pause, resume, stop or restart the timer."
+        }
+      }
+    },
+    "control_stopwatch": {
+      "name": "Control stopwatch",
+      "description": "Controls the stopwatch. Start also pauses a running stopwatch and resumes a paused one. Clear exits the stopwatch.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "command": {
+          "name": "Command",
+          "description": "Start, pause, resume, restart, reset or clear the stopwatch."
+        }
+      }
+    },
+    "start_pomodoro": {
+      "name": "Start Pomodoro",
+      "description": "Starts a Pomodoro cycle of work and break periods on the device.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "work_minutes": {
+          "name": "Work minutes",
+          "description": "Length of each work period (1-60, default 25)."
+        },
+        "break_minutes": {
+          "name": "Break minutes",
+          "description": "Length of each short break (1-60, default 5)."
+        },
+        "long_break_minutes": {
+          "name": "Long break minutes",
+          "description": "Length of the long break (1-60, default 15)."
+        }
+      }
+    },
+    "control_pomodoro": {
+      "name": "Control Pomodoro",
+      "description": "Pauses, resumes, stops or restarts the Pomodoro cycle.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "command": {
+          "name": "Command",
+          "description": "Pause, resume, stop or restart the Pomodoro cycle."
+        }
+      }
+    },
+    "set_alarm": {
+      "name": "Set alarm",
+      "description": "Changes one of the device's four alarms. Fields left out keep their current value. Needs firmware 2.1.0 or later.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "alarm": {
+          "name": "Alarm",
+          "description": "Alarm number (1-4)."
+        },
+        "time": {
+          "name": "Time",
+          "description": "Time the alarm rings."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Days the alarm rings. Choose at least one day."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Turn the alarm on or off."
+        },
+        "sound": {
+          "name": "Sound",
+          "description": "Alarm sound (1-28). 1-3 are patterns, 4-8 are built-in tunes, 9 and up are your uploaded tunes. The firmware accepts 7 and 8 only when enough tunes are uploaded."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Display brightness when the alarm rings (0-15)."
+        },
+        "snooze_minutes": {
+          "name": "Snooze minutes",
+          "description": "Snooze length (1-60)."
+        }
+      }
+    },
+    "play_sound": {
+      "name": "Play sound",
+      "description": "Plays a built-in sound or an RTTTL tune on the buzzer. Needs a configured buzzer.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The ESPTimeCast device to target."
+        },
+        "sound": {
+          "name": "Sound",
+          "description": "Sound to play (1-28). 1-3 are patterns, 4-8 are built-in tunes, 9 and up are your uploaded tunes. Use either this or RTTTL."
+        },
+        "rtttl": {
+          "name": "RTTTL tune",
+          "description": "Tune in RTTTL format. Needs firmware 2.2.0 or later. Use either this or Sound."
+        },
+        "volume": {
+          "name": "Volume",
+          "description": "Buzzer volume (1-10). Only used with Sound."
+        },
+        "repeat": {
+          "name": "Repeat",
+          "description": "Repeat the sound. Only used with Sound."
         }
       }
     }

@@ -6,6 +6,7 @@ Inherits ``status_payload`` from the repo-root tests/conftest.py.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Generator
 from unittest.mock import AsyncMock, patch
 
@@ -83,3 +84,33 @@ def mock_config_entry() -> MockConfigEntry:
         unique_id="esptimecast.local",
         data={CONF_HOST: "esptimecast.local"},
     )
+
+
+@pytest.fixture
+def v2_payload(status_payload_v2: dict) -> dict:
+    """A mutable copy of the fw 2.2.6 /status payload.
+
+    Tests edit it before (or between) polls to model other device states.
+    """
+    return copy.deepcopy(status_payload_v2)
+
+
+@pytest.fixture
+def mock_client_v2(v2_payload: dict, config_obj: FullConfig) -> Generator[AsyncMock]:
+    """Like mock_client, but re-parses v2_payload on every read."""
+
+    async def _device_data(*args: object) -> DeviceData:
+        return DeviceData(status=Status.from_dict(v2_payload), config=config_obj)
+
+    async def _status(*args: object) -> Status:
+        return Status.from_dict(v2_payload)
+
+    client = "custom_components.esptimecast.api.ESPTimeCastClient"
+    read = AsyncMock(side_effect=_device_data)
+    with (
+        patch(f"{client}.get_device_data", new=read),
+        patch(f"{client}.get_status", new=AsyncMock(side_effect=_status)),
+        patch(f"{client}.get_config", new=AsyncMock(return_value=config_obj)),
+        patch(f"{client}._request", new=AsyncMock(return_value="OK")),
+    ):
+        yield read

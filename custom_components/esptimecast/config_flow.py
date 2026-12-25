@@ -67,6 +67,9 @@ class ESPTimeCastConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 await self.async_set_unique_id(self._unique_id(status, host))
                 self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+                # Entries made while 2.x firmware was unreadable used the host
+                # as unique ID, so they only match on the stored host.
+                self._async_abort_entries_match({CONF_HOST: host})
                 return self.async_create_entry(
                     title=self._make_title(status, host), data={CONF_HOST: host}
                 )
@@ -92,6 +95,9 @@ class ESPTimeCastConfigFlow(ConfigFlow, domain=DOMAIN):
 
         await self.async_set_unique_id(self._unique_id(status, host))
         self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        # See async_step_user; such an entry may store the IP or the hostname.
+        self._async_abort_entries_match({CONF_HOST: host})
+        self._async_abort_entries_match({CONF_HOST: hostname})
 
         self._host = host
         self._title = self._make_title(status, host)
